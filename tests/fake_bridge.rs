@@ -5,27 +5,39 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(5);
 
-fn fake_exe() -> PathBuf {
-    // target/<triple>/<profile>/deps/<test> -> target/<triple>/<profile>/examples/fake
-    let exe = std::env::current_exe().unwrap();
-    let p = exe
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/fake");
-    assert!(
-        p.exists(),
-        "{} missing (cargo test builds examples)",
-        p.display()
-    );
-    p
+/// Path of the built `examples/fake`. Cargo documents no variable for an
+/// example binary (`CARGO_BIN_EXE_*` exists for `[[bin]]` targets only) and
+/// does not promise where it puts test binaries relative to the artifacts, so
+/// the example is built here with the same cargo and the path is read from
+/// cargo's JSON output, into `CARGO_TARGET_TMPDIR`. Built once per test run.
+fn fake_exe() -> &'static Path {
+    static EXE: OnceLock<PathBuf> = OnceLock::new();
+    EXE.get_or_init(|| {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let out = Command::new(cargo)
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["build", "--locked", "--example", "fake"])
+            .args(["--message-format=json-render-diagnostics", "--target-dir"])
+            .arg(env!("CARGO_TARGET_TMPDIR"))
+            .stderr(Stdio::inherit())
+            .output()
+            .expect("cannot run cargo to build examples/fake");
+        assert!(out.status.success(), "cargo build --example fake failed");
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|m| m["reason"] == "compiler-artifact" && m["target"]["name"] == "fake")
+            .find_map(|m| m["executable"].as_str().map(PathBuf::from))
+            .expect("cargo did not report an executable for examples/fake")
+    })
 }
 
 struct Scratch(PathBuf);

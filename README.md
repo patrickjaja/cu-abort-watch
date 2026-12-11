@@ -173,7 +173,7 @@ cargo test
 cargo build --release --target x86_64-unknown-linux-musl
 ```
 
-`tests/fake_bridge.rs` drives `examples/fake.rs` (a fake bridge, also a wiring example, in a thread and in a tokio variant) over pipes: protocol lines, ack ordering, muting while suspended, every exit path with exactly one `disarm`, parent death (the parent is SIGKILLed while the watcher's stdin stays open, and `CLAUDE_CU_PARENT_PID`), a full stdout pipe that is never read (SIGTERM and EOF still disarm), stdout closed, panics in `arm` / on the control thread / on a backend thread, and the shared binding across two processes with a stale holder. Unit tests cover the holder set: zombie holders, register-before-bind, the crash windows, the give-up path of `release` and the ownership checks.
+`tests/fake_bridge.rs` drives `examples/fake.rs` (built by the test itself with the running cargo into `CARGO_TARGET_TMPDIR`, since cargo gives integration tests no path for an example; a fake bridge, also a wiring example, in a thread and in a tokio variant) over pipes: protocol lines, ack ordering, muting while suspended, every exit path with exactly one `disarm`, parent death (the parent is SIGKILLed while the watcher's stdin stays open, and `CLAUDE_CU_PARENT_PID`), a full stdout pipe that is never read (SIGTERM and EOF still disarm), stdout closed, panics in `arm` / on the control thread / on a backend thread, and the shared binding across two processes with a stale holder. Unit tests cover the holder set: zombie holders, register-before-bind, the crash windows, the give-up path of `release` and the ownership checks.
 
 ## License
 
